@@ -1,0 +1,139 @@
+# quiet-break
+
+> **Static linters check how your code looks. `quiet-break` checks what your PR quietly weakened.**
+
+A zero-dependency CLI and GitHub Action that inspects **pull request diffs (`base → head`)** for the silent regressions AI coding agents (and hurried humans) commonly slip into clean-looking PRs:
+
+- **Suppression directives added** (`@ts-ignore`, `@ts-expect-error`, `eslint-disable`, `# noqa`, `# type: ignore`, `// nolint`, coverage ignores)
+- **Swallowed errors** (empty `catch {}`, fallback `return null`/`[]`/`{}`, broad `except Exception: pass`, `.catch(() => {})`)
+- **Weakened tests** (`.skip()`, `.only()`, `xit()`, `@pytest.mark.skip`, `t.Skip()`, or net assertion count drops)
+- **Removed guards** (`throw`, `raise`, `assert`, `panic()`, `return false` deleted without replacement)
+- **Type loosening** (new `: any`, `as any`, `as unknown as`, `<any>` in TypeScript)
+- **Scope drift** (PR spans too many top-level directories or modifies dependency manifests with no test changes)
+
+No background services. No API keys required. Posts **one** sticky summary comment per PR instead of spamming inline threads.
+
+---
+
+## Quick Start (CLI)
+
+Requires Node.js >= 18.
+
+```bash
+# Check working tree changes against origin/main
+npx quiet-break check --base origin/main
+
+# Check staged changes before committing
+npx quiet-break check --staged
+
+# Output Markdown or JSON
+npx quiet-break check --base origin/main --format markdown
+npx quiet-break check --base origin/main --format json
+
+# Fail CI on medium+ findings instead of high only
+npx quiet-break check --base origin/main --fail-on medium
+```
+
+---
+
+## GitHub Action
+
+Add `.github/workflows/quiet-break.yml`:
+
+```yaml
+name: quiet-break
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: AMQR/quiet-break@v0.1.0
+        with:
+          fail-on: high
+```
+
+### Example PR Comment
+
+```markdown
+### quiet-break PR Report
+
+⚠️ Review recommended: **3** finding(s) across **2** file(s) (🔴 2 high · 🟡 1 medium · 🔵 0 low)
+
+| Severity | Rule | Location | Finding |
+| :--- | :--- | :--- | :--- |
+| 🔴 HIGH | `error-swallowed` | `src/api.ts:14` | Empty catch block silently drops error. |
+| 🔴 HIGH | `suppression-added` | `src/api.ts:28` | Added suppression directive (@ts-ignore) instead of fixing the underlying issue. |
+| 🟡 MED | `guard-removed` | `src/billing.ts:9` | 1 validation/error guard removed without replacement (1 removed vs 0 added). |
+```
+
+---
+
+## Configuration (Optional)
+
+Create `.quiet-break.json` in your repository root:
+
+```json
+{
+  "failOn": "high",
+  "ignore": [
+    "node_modules/**",
+    "dist/**",
+    "*.lock",
+    "generated/**"
+  ],
+  "disable": [],
+  "maxTopLevelDirs": 4
+}
+```
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `failOn` | `"high"` | Exit `1` on `"high"`, `"medium"`, `"low"`, or `"none"` (advisory only). |
+| `ignore` | lockfiles, `dist/**`, etc. | Glob patterns to skip. |
+| `disable` | `[]` | Rule IDs to turn off. |
+| `maxTopLevelDirs` | `4` | Threshold for `scope-drift` directory warning. |
+
+---
+
+## Rules Reference
+
+| Rule | Severity | What it catches |
+| :--- | :--- | :--- |
+| `suppression-added` | `high` | Newly added `@ts-ignore`, `eslint-disable`, `# noqa`, `# type: ignore`, `// nolint`, etc. |
+| `error-swallowed` | `high` | Empty `catch {}`, `catch { return null }`, `.catch(() => {})`, broad `except: pass`. |
+| `test-weakened` | `high` / `medium` | `.skip()`/`.only()`/`xit`/`pytest.mark.skip`/`t.Skip()`, or net assertion drop in tests. |
+| `guard-removed` | `medium` | `throw`/`raise`/`assert`/`panic()`/`return false` removed without replacement. |
+| `type-loosened` | `medium` | Newly introduced `: any`, `as any`, `as unknown as`, `<any>` in TS/TSX. |
+| `scope-drift` | `low` | Cross-directory PR sprawl or dependency edits with no test edits. |
+
+---
+
+## Why diff-scoped instead of repo-wide?
+
+Repo-wide scanners catch boilerplate everywhere—including legacy code you didn't touch. `quiet-break` only inspects what your PR changed relative to `base`, so:
+- Moved lines aren't flagged as newly introduced issues.
+- Zero legacy noise on day one.
+- Runs in milliseconds inside any CI pipeline.
+
+---
+
+## Development
+
+```bash
+npm test
+```
+
+## License
+
+MIT

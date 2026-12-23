@@ -1,0 +1,85 @@
+name: 'quiet-break'
+description: 'Catch silent regressions in pull request diffs (suppressions, swallowed errors, weakened tests, removed guards, type loosening).'
+author: 'quiet-break'
+
+branding:
+  icon: 'shield'
+  color: 'orange'
+
+inputs:
+  fail-on:
+    description: 'Exit non-zero when findings meet or exceed this severity: high | medium | low | none'
+    required: false
+    default: 'high'
+  config:
+    description: 'Optional path to .quiet-break.json config file'
+    required: false
+    default: ''
+  comment:
+    description: 'Post or update a single summary comment on pull requests'
+    required: false
+    default: 'true'
+  github-token:
+    description: 'GitHub token used to post/update the PR comment'
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Run quiet-break
+      id: scan
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        CONFIG_PATH: ${{ inputs.config }}
+      run: |
+        ARGS=(check --format markdown --fail-on "$FAIL_ON")
+        if [ -n "$CONFIG_PATH" ]; then
+          ARGS+=(--config "$CONFIG_PATH")
+        fi
+        if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+          ARGS+=(--base "$BASE_SHA" --head "$HEAD_SHA")
+        fi
+
+        set +e
+        node "${{ github.action_path }}/bin/quiet-break.js" "${ARGS[@]}" > quiet-break-report.md
+        EXIT_CODE=$?
+        set -e
+
+        cat quiet-break-report.md
+        echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+
+    - name: Post or update sticky PR comment
+      if: ${{ inputs.comment == 'true' && github.event_name == 'pull_request' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        MARKER='<!-- quiet-break-report -->'
+        EXISTING_ID=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" \
+          --jq "map(select(.body | contains(\"$MARKER\"))) | .[0].id // empty")
+
+        if [ -n "$EXISTING_ID" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$EXISTING_ID" \
+            -F body=@quiet-break-report.md > /dev/null
+        else
+          gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" \
+            -F body=@quiet-break-report.md > /dev/null
+        fi
+
+    - name: Enforce exit status
+      if: ${{ steps.scan.outputs.exit_code != '0' }}
+      shell: bash
+      run: |
+        echo "quiet-break failed with exit code ${{ steps.scan.outputs.exit_code }}"
+        exit "${{ steps.scan.outputs.exit_code }}"

@@ -1,0 +1,48 @@
+{
+  "name": "quiet-break",
+  "version": "0.1.0",
+  "description": "Diff-scoped PR check that catches silent regressions AI coding agents quietly introduce (swallowed errors, added suppressions, weakened tests, removed guards, type loosening).",
+  "type": "module",
+  "bin": {
+    "quiet-break": "./bin/quiet-break.js"
+  },
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node ./bin/quiet-break.js check"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "code-review",
+    "github-action",
+    "pull-request",
+    "diff",
+    "ai-coding",
+    "codex",
+    "regression",
+    "linter",
+    "cli"
+  ],
+  "author": "Jim",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AMQR/quiet-break.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AMQR/quiet-break/issues"
+  },
+  "homepage": "https://github.com/AMQR/quiet-break#readme",
+  "license": "MIT"
+}
