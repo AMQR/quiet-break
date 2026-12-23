@@ -1,6 +1,6 @@
 {
   "name": "quiet-break",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Diff-scoped PR check that catches silent regressions AI coding agents quietly introduce (swallowed errors, added suppressions, weakened tests, removed guards, type loosening).",
   "type": "module",
   "bin": {

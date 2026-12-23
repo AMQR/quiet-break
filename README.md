@@ -11,13 +11,14 @@
 A zero-dependency CLI and GitHub Action that inspects **pull request diffs (`base → head`)** for the silent regressions AI coding agents (and hurried humans) commonly slip into clean-looking PRs:
 
 - **Suppression directives added** (`@ts-ignore`, `@ts-expect-error`, `eslint-disable`, `# noqa`, `# type: ignore`, `// nolint`, coverage ignores)
-- **Swallowed errors** (empty `catch {}`, fallback `return null`/`[]`/`{}`, broad `except Exception: pass`, `.catch(() => {})`)
+- **Swallowed errors** (empty `catch {}`, fallback `return null`/`[]`/`{}`, broad `except Exception: pass`, `.catch(() => {})`, Go `if err != nil { return nil }` / `_ = err`)
 - **Weakened tests** (`.skip()`, `.only()`, `xit()`, `@pytest.mark.skip`, `t.Skip()`, or net assertion count drops)
 - **Removed guards** (`throw`, `raise`, `assert`, `panic()`, `return false` deleted without replacement)
 - **Type loosening** (new `: any`, `as any`, `as unknown as`, `<any>` in TypeScript)
+- **Rust panic risk** (new `.unwrap()` / `.expect()` in production Rust files)
 - **Scope drift** (PR spans too many top-level directories or modifies dependency manifests with no test changes)
 
-No background services. No API keys required. Posts **one** sticky summary comment per PR instead of spamming inline threads.
+No background services. No API keys required. Posts **one** sticky summary comment per PR instead of spamming inline threads. Supports **SARIF 2.1.0** for GitHub Code Scanning and optional **`--ai`** second-pass review (any OpenAI-compatible endpoint).
 
 **Live demo:** See it catch 3 silent regressions on [PR #1](https://github.com/AMQR/quiet-break/pull/1).
 
@@ -34,9 +35,13 @@ npx quiet-break check --base origin/main
 # Check staged changes before committing
 npx quiet-break check --staged
 
-# Output Markdown or JSON
+# Output Markdown, JSON, or SARIF 2.1.0 (for GitHub Code Scanning)
 npx quiet-break check --base origin/main --format markdown
 npx quiet-break check --base origin/main --format json
+npx quiet-break check --base origin/main --format sarif > quiet-break.sarif
+
+# Optional AI review pass (filters false positives & suggests fixes)
+OPENAI_API_KEY=... npx quiet-break check --base origin/main --ai
 
 # Fail CI on medium+ findings instead of high only
 npx quiet-break check --base origin/main --fail-on medium
@@ -119,10 +124,11 @@ Create `.quiet-break.json` in your repository root:
 | Rule | Severity | What it catches |
 | :--- | :--- | :--- |
 | `suppression-added` | `high` | Newly added `@ts-ignore`, `eslint-disable`, `# noqa`, `# type: ignore`, `// nolint`, etc. |
-| `error-swallowed` | `high` | Empty `catch {}`, `catch { return null }`, `.catch(() => {})`, broad `except: pass`. |
+| `error-swallowed` | `high` | Empty `catch {}`, `catch { return null }`, `.catch(() => {})`, broad `except: pass`, Go `if err != nil { return nil }` / `_ = err`. |
 | `test-weakened` | `high` / `medium` | `.skip()`/`.only()`/`xit`/`pytest.mark.skip`/`t.Skip()`, or net assertion drop in tests. |
 | `guard-removed` | `medium` | `throw`/`raise`/`assert`/`panic()`/`return false` removed without replacement. |
 | `type-loosened` | `medium` | Newly introduced `: any`, `as any`, `as unknown as`, `<any>` in TS/TSX. |
+| `unsafe-unwrap` | `medium` | Newly added `.unwrap()` / `.expect()` in production Rust files. |
 | `scope-drift` | `low` | Cross-directory PR sprawl or dependency edits with no test edits. |
 
 ---

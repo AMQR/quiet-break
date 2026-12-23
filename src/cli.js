@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { analyzeDiff, loadConfig } from './index.js';
-import { formatJson, formatMarkdown, formatText } from './reporter.js';
+import { analyzeDiff, loadConfig, reviewFindingsWithAI } from './index.js';
+import { formatJson, formatMarkdown, formatSarif, formatText } from './reporter.js';
 
 const HELP = `quiet-break — catch silent regressions in pull request diffs
 
@@ -13,8 +13,10 @@ Options:
   --head <ref>         Head git ref (defaults to working tree or HEAD)
   --staged             Inspect staged changes (git diff --cached)
   --diff-file <path>   Read a unified diff from a file instead of git
-  --format <fmt>       Output format: text | markdown | json (default: text)
+  --format <fmt>       Output format: text | markdown | json | sarif (default: text)
   --fail-on <level>    Exit 1 on: high | medium | low | none (default: high)
+  --ai                 Run optional OpenAI-compatible review pass (uses OPENAI_API_KEY)
+  --ai-model <model>   Model for --ai review (default: OPENAI_MODEL or gpt-4.1-mini)
   --config <path>      Path to .quiet-break.json config file
   -h, --help           Show this help message
 `;
@@ -42,6 +44,10 @@ function parseArgs(argv) {
       opts.help = true;
     } else if (arg === '--staged') {
       opts.staged = true;
+    } else if (arg === '--ai') {
+      opts.ai = true;
+    } else if (arg === '--ai-model') {
+      opts.aiModel = args[++i];
     } else if (arg === '--base') {
       opts.base = args[++i];
     } else if (arg === '--head') {
@@ -91,9 +97,9 @@ function readDiff(opts) {
 /**
  * Run the CLI.
  * @param {string[]} argv
- * @returns {number}
+ * @returns {Promise<number>}
  */
-export function main(argv) {
+export async function main(argv) {
   const opts = parseArgs(argv);
 
   if (opts.help) {
@@ -114,11 +120,23 @@ export function main(argv) {
   const rawDiff = readDiff(opts);
   const result = analyzeDiff(rawDiff, config);
 
+  if (opts.ai && result.findings.length > 0) {
+    const aiResult = await reviewFindingsWithAI(result.findings, {
+      model: typeof opts.aiModel === 'string' ? opts.aiModel : undefined,
+    });
+    if (aiResult.warning) {
+      process.stderr.write(`quiet-break: ${aiResult.warning}\n`);
+    }
+    result.findings = aiResult.findings;
+  }
+
   let output;
   if (opts.format === 'markdown') {
     output = formatMarkdown(result);
   } else if (opts.format === 'json') {
     output = formatJson(result);
+  } else if (opts.format === 'sarif') {
+    output = formatSarif(result);
   } else if (opts.format === 'text') {
     output = formatText(result);
   } else {
