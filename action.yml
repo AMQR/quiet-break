@@ -19,6 +19,14 @@ inputs:
     description: 'Post or update a single summary comment on pull requests'
     required: false
     default: 'true'
+  ai-review:
+    description: 'Enable optional AI review pass (requires OPENAI_API_KEY env var)'
+    required: false
+    default: 'false'
+  ai-model:
+    description: 'Model name for optional AI review pass'
+    required: false
+    default: 'gpt-4.1-mini'
   github-token:
     description: 'GitHub token used to post/update the PR comment'
     required: false
@@ -40,10 +48,15 @@ runs:
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         FAIL_ON: ${{ inputs.fail-on }}
         CONFIG_PATH: ${{ inputs.config }}
+        AI_REVIEW: ${{ inputs.ai-review }}
+        AI_MODEL: ${{ inputs.ai-model }}
       run: |
         ARGS=(check --format markdown --fail-on "$FAIL_ON")
         if [ -n "$CONFIG_PATH" ]; then
           ARGS+=(--config "$CONFIG_PATH")
+        fi
+        if [ "$AI_REVIEW" = "true" ]; then
+          ARGS+=(--ai --ai-model "$AI_MODEL")
         fi
         if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
           ARGS+=(--base "$BASE_SHA" --head "$HEAD_SHA")

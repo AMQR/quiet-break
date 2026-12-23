@@ -27,3 +27,5 @@ export function analyzeDiff(rawDiff, overrides = {}) {
 }
 
 export { parseDiff, runRules, shouldFail, loadConfig, DEFAULT_CONFIG };
+export { reviewFindingsWithAI } from './ai.js';
+export { formatSarif, formatMarkdown, formatJson, formatText } from './reporter.js';

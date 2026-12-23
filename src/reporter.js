@@ -1,3 +1,5 @@
+import { RULE_METADATA } from './rules.js';
+
 export const COMMENT_MARKER = '<!-- quiet-break-report -->';
 
 const SEVERITY_BADGE = {
@@ -42,10 +44,14 @@ export function formatText(result) {
 
   for (const f of result.findings) {
     const loc = f.file.startsWith('(') ? f.file : `${f.file}:${f.line}`;
-    lines.push(`  [${SEVERITY_BADGE[f.severity]}] ${f.rule}  ${loc}`);
+    const fpTag = f.likelyFalsePositive ? ' (AI: likely false positive)' : '';
+    lines.push(`  [${SEVERITY_BADGE[f.severity]}] ${f.rule}  ${loc}${fpTag}`);
     lines.push(`         ${f.message}`);
     if (f.snippet) {
       lines.push(`         > ${f.snippet}`);
+    }
+    if (f.aiSuggestion) {
+      lines.push(`         AI fix: ${f.aiSuggestion}`);
     }
     lines.push('');
   }
@@ -86,7 +92,9 @@ export function formatMarkdown(result) {
 
   for (const f of result.findings) {
     const loc = f.file.startsWith('(') ? f.file : `\`${f.file}:${f.line}\``;
-    const msg = f.message.replace(/\|/g, '\\|');
+    const fpBadge = f.likelyFalsePositive ? ' _(likely false positive)_' : '';
+    const aiTip = f.aiSuggestion ? `<br/>**AI:** ${f.aiSuggestion}` : '';
+    const msg = `${f.message}${fpBadge}${aiTip}`.replace(/\|/g, '\\|');
     lines.push(
       `| ${SEVERITY_EMOJI[f.severity]} ${SEVERITY_BADGE[f.severity]} | \`${f.rule}\` | ${loc} | ${msg} |`
     );
@@ -113,6 +121,71 @@ export function formatJson(result) {
       failOn: result.failOn,
       failed: result.failed,
       findings: result.findings,
+    },
+    null,
+    2
+  );
+}
+
+/**
+ * Map internal severity to SARIF level.
+ * @param {'high' | 'medium' | 'low'} severity
+ * @returns {'error' | 'warning' | 'note'}
+ */
+function severityToSarifLevel(severity) {
+  if (severity === 'high') return 'error';
+  if (severity === 'medium') return 'warning';
+  return 'note';
+}
+
+/**
+ * Format report as SARIF 2.1.0 for GitHub Code Scanning / Security tab.
+ * @param {{ filesScanned: number, findings: import('./rules.js').Finding[], failed: boolean, failOn: string }} result
+ * @param {string} [version]
+ * @returns {string}
+ */
+export function formatSarif(result, version = '0.2.0') {
+  const rules = Object.entries(RULE_METADATA).map(([id, meta]) => ({
+    id,
+    shortDescription: { text: meta.shortDescription },
+    defaultConfiguration: { level: meta.defaultLevel },
+  }));
+
+  const sarifResults = result.findings.map((f) => ({
+    ruleId: f.rule,
+    level: severityToSarifLevel(f.severity),
+    message: {
+      text: f.aiSuggestion ? `${f.message} Suggestion: ${f.aiSuggestion}` : f.message,
+    },
+    locations: f.file.startsWith('(')
+      ? []
+      : [
+          {
+            physicalLocation: {
+              artifactLocation: { uri: f.file },
+              region: { startLine: Math.max(1, f.line) },
+            },
+          },
+        ],
+  }));
+
+  return JSON.stringify(
+    {
+      $schema: 'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json',
+      version: '2.1.0',
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: 'quiet-break',
+              version,
+              informationUri: 'https://github.com/AMQR/quiet-break',
+              rules,
+            },
+          },
+          results: sarifResults,
+        },
+      ],
     },
     null,
     2

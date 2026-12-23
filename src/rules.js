@@ -6,9 +6,43 @@
  *   file: string,
  *   line: number,
  *   message: string,
- *   snippet?: string
+ *   snippet?: string,
+ *   aiNote?: string,
+ *   aiSuggestion?: string,
+ *   likelyFalsePositive?: boolean
  * }} Finding
  */
+
+export const RULE_METADATA = {
+  'suppression-added': {
+    shortDescription: 'Lint, type, or coverage suppression directive added in diff',
+    defaultLevel: 'error',
+  },
+  'error-swallowed': {
+    shortDescription: 'Exception or error silently swallowed or downgraded',
+    defaultLevel: 'error',
+  },
+  'test-weakened': {
+    shortDescription: 'Test skipped, narrowed, or net assertions removed',
+    defaultLevel: 'error',
+  },
+  'guard-removed': {
+    shortDescription: 'Validation or error guard removed without replacement',
+    defaultLevel: 'warning',
+  },
+  'type-loosened': {
+    shortDescription: 'TypeScript type safety loosened with any/double cast',
+    defaultLevel: 'warning',
+  },
+  'unsafe-unwrap': {
+    shortDescription: 'Rust .unwrap() or .expect() added in production code',
+    defaultLevel: 'warning',
+  },
+  'scope-drift': {
+    shortDescription: 'Broad cross-directory change or manifest edit without tests',
+    defaultLevel: 'note',
+  },
+};
 
 const SEVERITY_RANK = {
   low: 1,
@@ -27,12 +61,22 @@ function isTsFile(filePath) {
 }
 
 /** @param {string} filePath */
+function isGoFile(filePath) {
+  return /\.go$/.test(filePath);
+}
+
+/** @param {string} filePath */
+function isRustFile(filePath) {
+  return /\.rs$/.test(filePath);
+}
+
+/** @param {string} filePath */
 function isTestFile(filePath) {
   return (
     /(?:^|\/)(?:tests?|__tests__|spec)\//.test(filePath) ||
     /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(filePath) ||
     /(?:^|\/)test_[^/]+\.py$/.test(filePath) ||
-    /_test\.(?:py|go)$/.test(filePath)
+    /_test\.(?:py|go|rs)$/.test(filePath)
   );
 }
 
@@ -71,6 +115,14 @@ const SWALLOWED_ERROR_PATTERNS = [
   {
     regex: /^\s*except(?:\s+(?:BaseException|Exception))?(?:\s+as\s+\w+)?\s*:\s*pass\b/,
     label: 'Broad except ...: pass silently swallows error',
+  },
+  {
+    regex: /\bif\s+err\s*!=\s*nil\s*\{\s*(?:return(?:\s+nil)?\s*)?\}/,
+    label: 'Go error check silently ignores or drops err',
+  },
+  {
+    regex: /^\s*_\s*=\s*err\b/,
+    label: 'Go error explicitly discarded via `_ = err`',
   },
 ];
 
@@ -231,6 +283,31 @@ function checkSwallowedErrors(file) {
           });
         }
       }
+
+      // Multi-line Go `if err != nil {` followed by empty block or bare `return` / `return nil`
+      if (isGoFile(file.path) && /^if\s+err\s*!=\s*nil\s*\{$/.test(trimmed)) {
+        const next1 = added[i + 1]?.content.trim() ?? '';
+        const next2 = added[i + 2]?.content.trim() ?? '';
+        if (next1 === '}') {
+          findings.push({
+            rule: 'error-swallowed',
+            severity: 'high',
+            file: file.path,
+            line: entry.line,
+            message: 'Go error check has an empty body and silently drops err.',
+            snippet: `${trimmed} ${next1}`,
+          });
+        } else if (/^return(?:\s+nil)?$/.test(next1) && next2 === '}') {
+          findings.push({
+            rule: 'error-swallowed',
+            severity: 'high',
+            file: file.path,
+            line: entry.line,
+            message: 'Go error check returns without propagating err.',
+            snippet: `${trimmed} ${next1} ${next2}`,
+          });
+        }
+      }
     }
   }
   return findings;
@@ -355,6 +432,43 @@ function checkTypeLoosened(file) {
 }
 
 /**
+ * Detect newly added Rust `.unwrap()` / `.expect(` calls in production code.
+ * @param {import('./diff.js').DiffFile} file
+ * @returns {Finding[]}
+ */
+function checkUnsafeUnwrap(file) {
+  if (!isRustFile(file.path) || isTestFile(file.path)) return [];
+  const removedSet = new Set(file.removed.map((r) => r.content.trim()));
+  /** @type {Finding[]} */
+  const findings = [];
+
+  for (const entry of file.added) {
+    if (isMovedLine(entry.content, removedSet)) continue;
+    if (isCommentOnly(entry.content)) continue;
+    if (/\.unwrap\s*\(\s*\)/.test(entry.content)) {
+      findings.push({
+        rule: 'unsafe-unwrap',
+        severity: 'medium',
+        file: file.path,
+        line: entry.line,
+        message: 'Added .unwrap() in production Rust code can panic at runtime.',
+        snippet: entry.content.trim(),
+      });
+    } else if (/\.expect\s*\(/.test(entry.content)) {
+      findings.push({
+        rule: 'unsafe-unwrap',
+        severity: 'medium',
+        file: file.path,
+        line: entry.line,
+        message: 'Added .expect() in production Rust code can panic at runtime.',
+        snippet: entry.content.trim(),
+      });
+    }
+  }
+  return findings;
+}
+
+/**
  * Detect broad cross-directory edits or dependency changes without tests.
  * @param {import('./diff.js').DiffFile[]} files
  * @param {import('./config.js').QuietBreakConfig} config
@@ -430,6 +544,9 @@ export function runRules(files, config) {
     }
     if (!disabled.has('type-loosened')) {
       findings.push(...checkTypeLoosened(file));
+    }
+    if (!disabled.has('unsafe-unwrap')) {
+      findings.push(...checkUnsafeUnwrap(file));
     }
   }
 
