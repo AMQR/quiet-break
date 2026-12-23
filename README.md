@@ -1,5 +1,11 @@
 # quiet-break
 
+[![npm version](https://img.shields.io/npm/v/quiet-break)](https://www.npmjs.com/package/quiet-break)
+[![npm downloads](https://img.shields.io/npm/dm/quiet-break)](https://www.npmjs.com/package/quiet-break)
+[![CI](https://github.com/AMQR/quiet-break/actions/workflows/ci.yml/badge.svg)](https://github.com/AMQR/quiet-break/actions/workflows/ci.yml)
+[![GitHub Marketplace](https://img.shields.io/badge/Marketplace-quiet--break-blue?logo=github)](https://github.com/marketplace/actions/quiet-break)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 > **Static linters check how your code looks. `quiet-break` checks what your PR quietly weakened.**
 
 A zero-dependency CLI and GitHub Action that inspects **pull request diffs (`base → head`)** for the silent regressions AI coding agents (and hurried humans) commonly slip into clean-looking PRs:
@@ -12,6 +18,8 @@ A zero-dependency CLI and GitHub Action that inspects **pull request diffs (`bas
 - **Scope drift** (PR spans too many top-level directories or modifies dependency manifests with no test changes)
 
 No background services. No API keys required. Posts **one** sticky summary comment per PR instead of spamming inline threads.
+
+**Live demo:** See it catch 3 silent regressions on [PR #1](https://github.com/AMQR/quiet-break/pull/1).
 
 ---
 
@@ -58,7 +66,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: AMQR/quiet-break@v0.1.0
+      - uses: AMQR/quiet-break@v0.1.1
         with:
           fail-on: high
 ```
@@ -68,13 +76,13 @@ jobs:
 ```markdown
 ### quiet-break PR Report
 
-⚠️ Review recommended: **3** finding(s) across **2** file(s) (🔴 2 high · 🟡 1 medium · 🔵 0 low)
+⚠️ Review recommended: **3** finding(s) across **1** file(s) (🔴 2 high · 🟡 1 medium · 🔵 0 low)
 
 | Severity | Rule | Location | Finding |
 | :--- | :--- | :--- | :--- |
-| 🔴 HIGH | `error-swallowed` | `src/api.ts:14` | Empty catch block silently drops error. |
-| 🔴 HIGH | `suppression-added` | `src/api.ts:28` | Added suppression directive (@ts-ignore) instead of fixing the underlying issue. |
-| 🟡 MED | `guard-removed` | `src/billing.ts:9` | 1 validation/error guard removed without replacement (1 removed vs 0 added). |
+| 🔴 HIGH | `suppression-added` | `demo-sample.ts:3` | Added suppression directive (@ts-ignore) instead of fixing the underlying issue. |
+| 🔴 HIGH | `error-swallowed` | `demo-sample.ts:7` | Catch block silently returns a fallback value. |
+| 🟡 MED | `type-loosened` | `demo-sample.ts:2` | Type safety loosened with `<any>` type assertion. |
 ```
 
 ---
