@@ -1,0 +1,11 @@
+{
+  "failOn": "high",
+  "ignore": [
+    "node_modules/**",
+    "dist/**",
+    "*.lock",
+    "test/**"
+  ],
+  "disable": [],
+  "maxTopLevelDirs": 5
+}
