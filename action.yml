@@ -1,5 +1,5 @@
 name: 'quiet-break'
-description: 'Catch silent regressions in pull request diffs (suppressions, swallowed errors, weakened tests, removed guards, type loosening).'
+description: 'Catch silent regressions in PR diffs: suppressions, swallowed errors, weakened tests, removed guards, and any casts.'
 author: 'quiet-break'
 
 branding:
